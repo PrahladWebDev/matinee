@@ -688,18 +688,47 @@ function Scan({ reload }) {
   const [busy, setBusy] = useState(false);
   const [res, setRes] = useState(null);
   const [err, setErr] = useState('');
-  const go = async () => {
+  const [st, setSt] = useState(null);   // what the automatic import is doing
+  useEffect(() => {
+    let alive = true, seen = null;
+    const look = () => api.importStatus().then((s) => {
+      if (!alive) return;
+      setSt(s);
+      if (seen !== null && s.added !== seen) reload();
+      seen = s.added;
+    }).catch(() => {});
+    look();
+    const t = setInterval(look, 10000);
+    return () => { alive = false; clearInterval(t); };
+  }, [reload]);
+  const go = async (force) => {
+    if (force && !confirm(`Remove ${res.missing} entries for good, with their share links? Only do this if you really deleted these files.`)) return;
     setBusy(true); setErr(''); setRes(null);
-    try { setRes(await api.scan()); reload(); } catch (e) { setErr(e.message); }
+    try { setRes(await api.scan(force)); reload(); } catch (e) { setErr(e.message); }
     setBusy(false);
   };
+  const n = (x, one, many) => `${x} ${x === 1 ? one : many}`;
+  const doing = st && [
+    st.copying > 0 && `${n(st.copying, 'file is', 'files are')} still being copied.`,
+    st.pending > 0 && `${n(st.pending, 'video is', 'videos are')} being checked or converted for browsers.`,
+    st.failed > 0 && `${n(st.failed, 'video', 'videos')} could not be converted. Scan now tries again.`,
+  ].filter(Boolean);
   return (
-    <Card title="Scan library" sub="Copy big files straight to the server, then scan. Folders become site folders, files become videos, and thumbnails are generated. Entries whose file has disappeared are removed.">
+    <Card title="Scan library" sub={st?.auto === false
+      ? 'Copy big files straight to the server, then scan. Folders become site folders, files become videos, and thumbnails are generated. Entries whose file has disappeared are removed.'
+      : 'Files you copy to the server with WinSCP or rsync appear by themselves, about a minute after each copy finishes. Scan now does it at once, and also removes entries whose file has disappeared.'}>
       <pre className="a-code"><code>rsync -avP ./Friends/ user@server:/var/media/matinee/Friends/</code></pre>
+      {st?.auto && <p className="muted" role="status">{doing.length ? doing.join(' ') : 'Watching for new files. Nothing is waiting.'}</p>}
       <div className="a-actions">
-        <button className="btn accent" onClick={go} disabled={busy}><Ic n="refresh" s={16} /> {busy ? 'Scanning…' : 'Scan now'}</button>
+        <button className="btn accent" onClick={() => go(false)} disabled={busy}><Ic n="refresh" s={16} /> {busy ? 'Scanning…' : 'Scan now'}</button>
       </div>
-      {res && <p className="ok">Added {res.newVideos} videos and {res.newFolders} folders. Removed {res.removed} missing.</p>}
+      {res && <p className="ok">Added {n(res.newVideos, 'video', 'videos')} and {n(res.newFolders, 'folder', 'folders')}. Removed {res.removed} missing.</p>}
+      {res?.blocked && (
+        <div className="error" role="alert">
+          <p style={{ marginTop: 0 }}>{res.missing > 0 ? `${res.missing} of ${res.total} videos are missing on the server` : 'The media folder looks empty'}, so nothing was removed. Check that the media folder is there and mounted, then scan again.</p>
+          {res.missing > 0 && <button className="btn sm" onClick={() => go(true)} disabled={busy}>I deleted them, remove {n(res.missing, 'entry', 'entries')}</button>}
+        </div>
+      )}
       {err && <div className="error">{err}</div>}
     </Card>
   );
@@ -730,6 +759,8 @@ export default function Admin() {
   const loadVideos = useCallback(() => api.library().then((d) => setVideos(d.videos)).catch(() => setVideos((v) => v || [])), []);
   const reload = useCallback(() => Promise.all([loadFolders(), loadVideos()]), [loadFolders, loadVideos]);
   useEffect(() => { reload(); refreshGate(); document.title = 'Admin · Matinee'; }, [reload, refreshGate]);
+  // the server only lists what is inside private folders while they are unlocked
+  useEffect(() => { if (gate) reload(); }, [locked]); // eslint-disable-line
   // the unlock expires on the server, so re-check regularly and when the tab regains focus
   useEffect(() => {
     const t = setInterval(refreshGate, 20000);

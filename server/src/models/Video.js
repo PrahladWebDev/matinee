@@ -10,6 +10,7 @@ const schema = new mongoose.Schema(
     mimeType: { type: String, default: 'video/mp4' },
     duration: { type: Number, default: 0 },
     hasThumb: { type: Boolean, default: false },
+    optimize: { type: String, enum: ['pending', 'failed'] },     // waiting for deploy/optimize.sh, or it did not work
     // sharing: anyone with /s/<shareToken> can watch THIS video only, no login
     shareToken: { type: String, index: { unique: true, sparse: true } },
     shareExpires: { type: Date },

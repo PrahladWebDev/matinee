@@ -21,6 +21,11 @@ export const audioPath = (id, n) => path.join(audioDir(), `${id}-${n}.m4a`);
 
 const trackCache = new Map();   // id -> { at, tracks }
 
+export const forgetTracks = (id) => trackCache.delete(String(id));
+
+// mp4 has no track titles; deploy/optimize.sh stores them as the handler name (generic ones say nothing)
+export const trackTitle = (tags) => tags?.title || (/handler$|^(core media|mainconcept|iso media|gpac|l-smash)/i.test(tags?.handler_name || '') ? '' : tags?.handler_name || '');
+
 export async function listTracks(id, relPath) {
   const hit = trackCache.get(String(id));
   if (hit && Date.now() - hit.at < 10 * 60 * 1000) return hit.tracks;
@@ -28,7 +33,7 @@ export async function listTracks(id, relPath) {
   try {
     const { stdout } = await run('ffprobe', [
       '-v', 'error', '-select_streams', 'a',
-      '-show_entries', 'stream=index,codec_name,channels:stream_tags=language,title:stream_disposition=default',
+      '-show_entries', 'stream=index,codec_name,channels:stream_tags=language,title,handler_name:stream_disposition=default',
       '-of', 'json', absPath(relPath),
     ], { timeout: 30000 });
     tracks = (JSON.parse(stdout).streams || []).map((s, n) => {
@@ -36,7 +41,7 @@ export async function listTracks(id, relPath) {
       return {
         n,
         lang: code && code !== 'und' ? (L2[code] || code) : '',
-        title: s.tags?.title || '',
+        title: trackTitle(s.tags),
         codec: s.codec_name || '',
         channels: s.channels || 2,
         default: !!s.disposition?.default,

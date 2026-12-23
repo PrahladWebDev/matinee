@@ -19,8 +19,11 @@ jobs:
           script: |
             set -e
             cd /var/www/projects/matinee
+            node -e 'const [a,b]=process.versions.node.split(".").map(Number); if (a<20 || (a===20 && b<19)) { console.error("Node "+process.version+" is too old: Matinee needs 20.19 or newer. Nothing was changed."); process.exit(1) }'
+            before=$(git rev-parse HEAD)
             git pull origin main
             cd server && npm ci --omit=dev
+            bash ../deploy/preflight.sh "$before"
             cd ../client && npm ci && npm run build
             cd ..
             pm2 startOrReload ecosystem.config.js --env production

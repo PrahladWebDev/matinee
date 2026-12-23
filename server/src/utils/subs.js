@@ -4,7 +4,7 @@ import { execFile } from 'child_process';
 import { promisify } from 'util';
 import { config } from '../config.js';
 import { absPath, exists } from './media.js';
-import { L2 } from './audio.js';
+import { L2, trackTitle } from './audio.js';
 
 const run = promisify(execFile);
 
@@ -26,6 +26,8 @@ const norm = (c) => { c = String(c || '').toLowerCase(); return c && c !== 'und'
 // ---------- internal streams ----------
 const probeCache = new Map();   // id -> { at, list }
 
+export const forgetSubs = (id) => probeCache.delete(String(id));
+
 async function listInternal(id, relPath) {
   const hit = probeCache.get(String(id));
   if (hit && Date.now() - hit.at < 10 * 60 * 1000) return hit.list;
@@ -33,7 +35,7 @@ async function listInternal(id, relPath) {
   try {
     const { stdout } = await run('ffprobe', [
       '-v', 'error', '-select_streams', 's',
-      '-show_entries', 'stream=index,codec_name:stream_tags=language,title:stream_disposition=default,forced',
+      '-show_entries', 'stream=index,codec_name:stream_tags=language,title,handler_name:stream_disposition=default,forced',
       '-of', 'json', absPath(relPath),
     ], { timeout: 30000 });
     list = (JSON.parse(stdout).streams || [])
@@ -42,7 +44,7 @@ async function listInternal(id, relPath) {
         kind: 'internal',
         codec: s.codec_name || '',
         lang: norm(s.tags?.language),
-        title: s.tags?.title || '',
+        title: trackTitle(s.tags),
         default: !!s.disposition?.default,
         forced: !!s.disposition?.forced,
       }))

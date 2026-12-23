@@ -35,7 +35,7 @@ r.get('/:token/stream', ah(async (req, res) => {
 }));
 
 // subtitles for the shared video (embedded + .srt/.vtt files next to it)
-r.get('/:token/subs', ah(async (req, res) => {
+r.get(['/:token/subs', '/:token/subs/list'], ah(async (req, res) => {
   const v = await findShared(req.params.token, 'relPath');
   if (!v) return gone(res);
   res.set('Cache-Control', 'no-store').json({ subs: await listSubs(String(v._id), v.relPath) });

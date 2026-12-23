@@ -51,7 +51,8 @@ export const api = {
   deleteFolder: (id) => call('DELETE', '/admin/folders/' + id),
   updateVideo: (id, data) => call('PATCH', '/admin/videos/' + id, data),
   deleteVideo: (id) => call('DELETE', '/admin/videos/' + id),
-  scan: () => call('POST', '/admin/scan', {}),
+  scan: (force = false) => call('POST', '/admin/scan', { force }),
+  importStatus: () => call('GET', '/admin/import-status'),
 
   // sharing (getShare/createShare/revokeShare/shares need login; shareInfo is public)
   getShare: (id) => call('GET', `/admin/videos/${id}/share`),

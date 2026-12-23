@@ -1,5 +1,4 @@
 import { Router } from 'express';
-import fs from 'fs';
 import fsp from 'fs/promises';
 import path from 'path';
 import crypto from 'crypto';
@@ -12,13 +11,35 @@ import { requireAuth } from '../middleware/auth.js';
 import { ah } from '../utils/ah.js';
 import rateLimit from 'express-rate-limit';
 import { pinIsSet, removePin, setPin, verifyPin, clearUnlock } from '../utils/pin.js';
-import { VIDEO_EXT, absPath, esc, exists, queueProcess, removeThumbs, safeName } from '../utils/media.js';
+import { VIDEO_EXT, absPath, esc, exists, moveSubFiles, queueProcess, removeThumbs, safeName } from '../utils/media.js';
+import { importStatus, scanLibrary } from '../utils/importer.js';
+import { isPrivatePath, privatePaths } from '../utils/privacy.js';
+import { privGate } from '../middleware/priv.js';
 
 const r = Router();
-r.use(requireAuth);
+r.use(requireAuth, privGate);
 
 const posix = path.posix;
 const bad = (res, code, error) => res.status(code).json({ error });
+
+// ---------- private folders ----------
+// While the PIN has not been entered (req.privOk is false), nothing inside a private folder can be listed, changed,
+// deleted or shared from here either. Adding files to one stays possible: that shows nothing.
+const locked = async (req, rel) => !req.privOk && isPrivatePath(await privatePaths(), rel);
+// ...also true for a normal folder that has a private one somewhere inside
+const lockedInside = async (req, rel) => !req.privOk && (await privatePaths()).some((p) => p === rel || p.startsWith(rel + '/') || rel.startsWith(p + '/'));
+const lockedOut = (res) => res.status(403).json({ error: 'This is in a private folder. Enter the PIN first.', locked: true });
+const pinLimit = rateLimit({ windowMs: 15 * 60 * 1000, max: 10, standardHeaders: true, legacyHeaders: false, message: { error: 'Too many tries. Try again in 15 minutes.' } });
+const pinLimitIfSent = (req, res, next) => (req.body?.pin ? pinLimit(req, res, next) : next());
+
+// locked: the private folder itself stays in the list (with its lock), what is inside does not
+async function visibleFolders(req) {
+  const all = await Folder.find().sort('path').lean();
+  if (req.privOk) return all;
+  const paths = await privatePaths();
+  return all.filter((f) => !paths.some((p) => f.path.startsWith(p + '/')))
+    .map((f) => (isPrivatePath(paths, f.path) ? { _id: f._id, name: f.name, parent: f.parent, path: f.path, isPrivate: true } : f));
+}
 
 async function ensureFolder(name, parent, isPrivate = false) {
   const dirName = safeName(name);
@@ -33,16 +54,17 @@ async function ensureFolder(name, parent, isPrivate = false) {
 
 // ---------- folders ----------
 r.get('/folders', ah(async (req, res) => {
-  res.json(await Folder.find().sort('path').lean());
+  res.json(await visibleFolders(req));
 }));
 
 // everything for the admin tree in one go: all folders + every video's basic info
 r.get('/library', ah(async (req, res) => {
-  const [folders, videos] = await Promise.all([
-    Folder.find().sort('path').lean(),
-    Video.find().select('title folder duration size').lean(),
+  const [folders, videos, paths] = await Promise.all([
+    visibleFolders(req),
+    Video.find().select('title folder duration size relPath').lean(),
+    privatePaths(),
   ]);
-  res.json({ folders, videos });
+  res.json({ folders, videos: videos.filter((v) => req.privOk || !isPrivatePath(paths, v.relPath)).map(({ relPath, ...v }) => v) });
 }));
 
 r.post('/folders', ah(async (req, res) => {
@@ -66,9 +88,13 @@ r.post('/folders/ensure', ah(async (req, res) => {
   res.json(cur);
 }));
 
-r.patch('/folders/:id', ah(async (req, res) => {
+r.patch('/folders/:id', pinLimitIfSent, ah(async (req, res) => {
   const f = await Folder.findById(req.params.id);
   if (!f) return bad(res, 404, 'Folder not found');
+  // locked: only the right PIN (sent along to make the folder public) gets through
+  if (await locked(req, f.path) && !(req.body?.pin && await verifyPin(req.body.pin))) {
+    return req.body?.pin ? bad(res, 403, 'Current PIN is wrong') : lockedOut(res);
+  }
   if (req.body?.name?.trim()) f.name = req.body.name.trim();
   if (typeof req.body?.isPrivate === 'boolean') {
     const nextPrivate = req.body.isPrivate;
@@ -89,6 +115,7 @@ r.patch('/folders/:id', ah(async (req, res) => {
 r.delete('/folders/:id', ah(async (req, res) => {
   const f = await Folder.findById(req.params.id);
   if (!f) return bad(res, 404, 'Folder not found');
+  if (await lockedInside(req, f.path)) return lockedOut(res);
   const rx = { $regex: '^' + esc(f.path) + '/' };
   const vids = await Video.find({ relPath: rx }).select('_id');
   await Promise.all(vids.map((v) => removeThumbs(v._id)));
@@ -141,7 +168,9 @@ r.post('/videos', upload.single('file'), async (req, res, next) => {
 r.patch('/videos/:id', ah(async (req, res) => {
   const v = await Video.findById(req.params.id);
   if (!v) return bad(res, 404, 'Video not found');
+  if (await locked(req, v.relPath)) return lockedOut(res);
   const { title, folderId } = req.body || {};
+  let movedFrom = null;
   if (title?.trim()) v.title = title.trim();
   if (folderId !== undefined) {
     const target = folderId && folderId !== 'root' ? await Folder.findById(folderId) : null;
@@ -154,10 +183,12 @@ r.patch('/videos/:id', ah(async (req, res) => {
       for (let n = 1; await exists(absPath(rel)); n++) rel = posix.join(dir, `${stem} (${n})${ext}`);
       await fsp.mkdir(path.dirname(absPath(rel)), { recursive: true });
       await fsp.rename(absPath(v.relPath), absPath(rel));
+      movedFrom = v.relPath;
       v.relPath = rel; v.filename = posix.basename(rel); v.folder = target?._id || null;
     }
   }
   await v.save();
+  if (movedFrom) await moveSubFiles(movedFrom, v.relPath);
   invalidate();
   res.json(v);
 }));
@@ -165,6 +196,7 @@ r.patch('/videos/:id', ah(async (req, res) => {
 r.delete('/videos/:id', ah(async (req, res) => {
   const v = await Video.findById(req.params.id);
   if (!v) return bad(res, 404, 'Video not found');
+  if (await locked(req, v.relPath)) return lockedOut(res);
   await fsp.rm(absPath(v.relPath), { force: true });
   await removeThumbs(v._id);
   await v.deleteOne();
@@ -173,8 +205,6 @@ r.delete('/videos/:id', ah(async (req, res) => {
 }));
 
 // ---------- PIN for private folders ----------
-const pinLimit = rateLimit({ windowMs: 15 * 60 * 1000, max: 10, standardHeaders: true, legacyHeaders: false, message: { error: 'Too many tries. Try again in 15 minutes.' } });
-
 r.get('/private-pin', ah(async (req, res) => {
   res.json({ pinSet: await pinIsSet() });
 }));
@@ -206,8 +236,9 @@ const shareJson = (v) => ({
 });
 
 r.get('/videos/:id/share', ah(async (req, res) => {
-  const v = await Video.findById(req.params.id).select('shareToken shareExpires shareViews sharedAt');
+  const v = await Video.findById(req.params.id).select('relPath shareToken shareExpires shareViews sharedAt');
   if (!v) return bad(res, 404, 'Video not found');
+  if (await locked(req, v.relPath)) return lockedOut(res);
   res.json(shareJson(v));
 }));
 
@@ -215,6 +246,7 @@ r.get('/videos/:id/share', ah(async (req, res) => {
 r.post('/videos/:id/share', ah(async (req, res) => {
   const v = await Video.findById(req.params.id);
   if (!v) return bad(res, 404, 'Video not found');
+  if (await locked(req, v.relPath)) return lockedOut(res);
   const { expires, regenerate } = req.body || {};
   if (!v.shareToken || regenerate) {
     v.shareToken = crypto.randomBytes(24).toString('base64url');   // 192-bit, unguessable
@@ -238,19 +270,23 @@ r.delete('/videos/:id/share', ah(async (req, res) => {
 }));
 
 r.get('/shares', ah(async (req, res) => {
-  res.json(await Video.find({ shareToken: { $exists: true } }).sort('-sharedAt').select('title shareToken shareExpires shareViews sharedAt').lean());
+  const paths = await privatePaths();
+  const list = await Video.find({ shareToken: { $exists: true } }).sort('-sharedAt').select('title relPath shareToken shareExpires shareViews sharedAt').lean();
+  res.json(list.filter((v) => req.privOk || !isPrivatePath(paths, v.relPath)).map(({ relPath, ...v }) => v));
 }));
 
 // ---------- folder sharing (a folder link covers the folder and every sub-folder inside it) ----------
 r.get('/folders/:id/share', ah(async (req, res) => {
-  const f = await Folder.findById(req.params.id).select('shareToken shareExpires shareViews sharedAt');
+  const f = await Folder.findById(req.params.id).select('path shareToken shareExpires shareViews sharedAt');
   if (!f) return bad(res, 404, 'Folder not found');
+  if (await lockedInside(req, f.path)) return lockedOut(res);
   res.json(shareJson(f));
 }));
 
 r.post('/folders/:id/share', ah(async (req, res) => {
   const f = await Folder.findById(req.params.id);
   if (!f) return bad(res, 404, 'Folder not found');
+  if (await lockedInside(req, f.path)) return lockedOut(res);   // the link would open the private folders inside too
   const { expires, regenerate } = req.body || {};
   if (!f.shareToken || regenerate) {
     f.shareToken = crypto.randomBytes(24).toString('base64url');
@@ -274,48 +310,18 @@ r.delete('/folders/:id/share', ah(async (req, res) => {
 }));
 
 r.get('/folder-shares', ah(async (req, res) => {
-  res.json(await Folder.find({ shareToken: { $exists: true } }).sort('-sharedAt').select('name path shareToken shareExpires shareViews sharedAt').lean());
+  const list = await Folder.find({ shareToken: { $exists: true } }).sort('-sharedAt').select('name path shareToken shareExpires shareViews sharedAt').lean();
+  const hidden = await Promise.all(list.map((f) => lockedInside(req, f.path)));
+  res.json(list.filter((f, i) => !hidden[i]));
 }));
 
 // ---------- scan: import files you copied to MEDIA_ROOT by scp/rsync ----------
+// New files are also picked up automatically (utils/importer.js). The scan does it at once, and is the only thing
+// that removes entries whose file is gone. { force: true } confirms removing more than half of the library.
 r.post('/scan', ah(async (req, res) => {
-  const stats = { newFolders: 0, newVideos: 0, removed: 0 };
-  async function walk(rel, folderDoc) {
-    const entries = await fsp.readdir(absPath(rel), { withFileTypes: true });
-    for (const e of entries) {
-      if (e.name.startsWith('.')) continue;
-      const childRel = rel ? `${rel}/${e.name}` : e.name;
-      if (e.isDirectory()) {
-        let f = await Folder.findOne({ path: childRel });
-        if (!f) {
-          f = await Folder.create({ name: e.name, dirName: e.name, parent: folderDoc?._id || null, path: childRel });
-          stats.newFolders++;
-        }
-        await walk(childRel, f);
-      } else if (e.isFile()) {
-        const ext = path.extname(e.name).toLowerCase();
-        if (!VIDEO_EXT[ext]) continue;
-        const known = await Video.findOne({ relPath: childRel }).select('hasThumb');
-        if (known) { if (!known.hasThumb) queueProcess(known._id); continue; }   // retry missing thumbnails
-        const st = await fsp.stat(absPath(childRel));
-        const v = await Video.create({
-          title: path.basename(e.name, ext), folder: folderDoc?._id || null, relPath: childRel,
-          filename: e.name, size: st.size, mimeType: VIDEO_EXT[ext],
-        });
-        queueProcess(v._id);
-        stats.newVideos++;
-      }
-    }
-  }
-  await walk('', null);
-  for (const v of await Video.find().select('relPath')) {
-    if (!fs.existsSync(absPath(v.relPath))) { await removeThumbs(v._id); await v.deleteOne(); stats.removed++; }
-  }
-  for (const f of await Folder.find().select('path')) {
-    if (!fs.existsSync(absPath(f.path))) await f.deleteOne();
-  }
-  invalidate();
-  res.json(stats);
+  res.json(await scanLibrary({ force: req.body?.force === true }));
 }));
+
+r.get('/import-status', ah(async (req, res) => { res.json(await importStatus()); }));
 
 export default r;

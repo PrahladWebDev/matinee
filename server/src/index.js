@@ -17,6 +17,7 @@ import privateRoutes from './routes/private.js';
 import audioRoutes from './routes/audio.js';
 import subsRoutes from './routes/subs.js';
 import { injectOg } from './utils/og.js';
+import { startImporter } from './utils/importer.js';
 import { ah } from './utils/ah.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -81,4 +82,5 @@ app.use((err, req, res, next) => {
 await mongoose.connect(config.mongoUri);
 console.log('MongoDB connected');
 initCache();
+startImporter();
 app.listen(config.port, () => console.log(`Matinee API on :${config.port}  media: ${config.mediaRoot}`));

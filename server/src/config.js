@@ -13,6 +13,8 @@ export const config = {
   publicBrowsing: e.PUBLIC_BROWSING === 'true',
   cookieSecure: e.COOKIE_SECURE === 'true',
   nginxAccel: e.USE_NGINX_ACCEL === 'true',
+  autoImport: e.AUTO_IMPORT !== 'false',       // files copied to MEDIA_ROOT (WinSCP, rsync) appear by themselves
+  autoOptimize: e.AUTO_OPTIMIZE !== 'false',   // ...and are made browser-friendly in the background
   cacheTtl: +e.CACHE_TTL || 3600,
   privatePin: e.PRIVATE_PIN || '',                       // optional; the PIN can also be set from Admin
   privateUnlockMinutes: +e.PRIVATE_UNLOCK_MINUTES || 60, // how long a correct PIN keeps private folders open

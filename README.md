@@ -12,7 +12,7 @@ React + Express + MongoDB + Redis. Netflix-style player, folders, admin uploads,
 
 ## Run locally
 ```bash
-# need: Node 18+, MongoDB, Redis (optional), ffmpeg (optional, for thumbnails/durations)
+# need: Node 20.19+, MongoDB, Redis (optional), ffmpeg (optional, for thumbnails/durations)
 cd server && cp .env.example .env && npm install     # edit .env (MEDIA_ROOT=./media is fine locally)
 npm run dev                                          # API on :5000
 cd ../client && npm install && npm run dev           # site on http://localhost:5173
@@ -24,12 +24,12 @@ Don't change Redis `maxmemory-policy` if other projects share the instance. Mati
 
 ## Adding videos
 1. **Browser:** Admin → Upload. Choose a destination folder, add files or a whole folder, edit the names, upload.
-2. **Big batches (faster):** copy straight to the server, then Admin → **Scan library**.
+2. **Big batches (faster):** copy straight to the server with WinSCP or rsync. Videos appear by themselves about a minute after each copy finishes (`AUTO_IMPORT`), and files browsers can't play are converted in the background (`AUTO_OPTIMIZE`).
    `rsync -avP ./Friends/ user@your-server:/var/media/matinee/Friends/`
    Folders become site folders and files become videos.
 
 ## No-buffering checklist
-- Use **MP4 (H.264 + AAC) with the index at the front**. Run `deploy/optimize.sh /var/media/matinee` once; it remuxes everything without quality loss where possible. MKV and HEVC files often won't play in browsers.
+- Use **MP4 (H.264 + AAC) with the index at the front**. New files are fixed automatically; run `deploy/optimize.sh /var/media/matinee` once for older ones. It copies the video without quality loss where possible and keeps all audio and subtitle tracks. MKV and HEVC files often won't play in browsers.
 - `USE_NGINX_ACCEL=true` makes nginx serve the files directly.
 - The player prefetches the start of the next episode at 80%.
 - Real-time speed is limited by your VPS upload bandwidth: roughly 5 Mbit/s per 1080p stream.

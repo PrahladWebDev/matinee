@@ -55,7 +55,7 @@ The site works without ffmpeg, but you'd get no thumbnails and no video lengths.
 ### 1.3 Node version and disk space
 
 ```bash
-node -v        # must be v18 or newer
+node -v        # must be v20.19 or newer
 df -h /var     # how much room you have for videos
 ```
 

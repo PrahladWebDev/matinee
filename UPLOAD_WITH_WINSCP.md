@@ -1,9 +1,9 @@
 # Upload videos to Matinee with WinSCP
-### Pick a folder on your PC → drop it into a folder on the server → click Scan
+### Pick a folder on your PC → drop it into a folder on the server → it appears on the site
 
 Use this for anything bigger than a few files. It's faster than uploading in the browser, it can resume after a power cut, and it can run in the background.
 
-**How it fits together:** the server keeps your videos in `/var/media/matinee/`. Every folder inside it becomes a folder on the website. Copy files in, click **Scan library**, and they appear.
+**How it fits together:** the server keeps your videos in `/var/media/matinee/`. Every folder inside it becomes a folder on the website. Copy files in, and about a minute after each copy finishes the video appears on the site. No script and no Scan click needed.
 
 ```
 /var/media/matinee/
@@ -33,14 +33,6 @@ You'll see two panels: **left = your PC, right = the server.**
 
 ---
 
-
-cd /var/www/projects/matinee && nice -n 19 ionice -c3 bash deploy/optimize.sh "/var/media/matinee/"
-
-tmux kill-session -t opt
-
-tmux new -s opt  
-
-
 ## Every time you add videos
 
 ### Step 1 — Choose the folder on your PC (left panel)
@@ -68,7 +60,7 @@ tmux new -s opt
 ### Step 4 — Wait until the queue is empty
 Watch the **Queue** panel at the bottom of WinSCP. It shows percentage, speed and time left.
 - Keep the PC on and connected. Turn off sleep in Windows while it runs.
-- **Do not click Scan until the queue is empty.** Otherwise half-copied files get registered.
+- Files that are still being copied are not shown. Leave WinSCP's *transfer resume* setting on (the default): unfinished files then end in `.filepart`, which Matinee waits for.
 - Interrupted (shutdown, internet drop)? Reconnect, select all again, press F5, and choose **Skip** (or **Resume**) for files already there. Nothing needs to be deleted.
 
 ### Step 5 — Check that everything arrived (optional but quick)
@@ -79,19 +71,20 @@ du -sh "/var/media/matinee/Meal Time/Zamaana"           # total size
 ```
 Compare with the count and size on your PC.
 
-### Step 6 — Make videos start instantly (recommended)
-Over SSH on the server, inside `tmux` if the folder is big:
+### That's it: the server does the rest
+1. About a minute after a file is complete, it appears on the site in the matching folder.
+2. Its thumbnail follows.
+3. Files a browser cannot play well (MKV, AVI, HEVC, AC3/DTS sound, a slow-start MP4) are fixed in the background, one at a time. All audio languages and subtitles are kept, and the original is only deleted after the new file was checked. The video keeps its title and share link.
+
+MKV files with H.264 video take a minute or so. **HEVC (x265) has to be re-encoded, which can take hours per film on a VPS.** Until then such a video is listed but may not play in every browser.
+
+**Admin → Scan** shows what is still being copied or converted. To switch this off, set `AUTO_IMPORT=false` or `AUTO_OPTIMIZE=false` in `server/.env` and restart.
+
+**Videos that were already on the site** are not converted by themselves. To check them all once, run this inside `tmux`:
 ```bash
 cd /var/www/projects/matinee
-nice -n 19 ionice -c3 bash deploy/optimize.sh "/var/media/matinee/Meal Time/Zamaana"
+bash deploy/optimize.sh "/var/media/matinee"
 ```
-It converts odd formats (MKV, AVI) to MP4 and moves the index to the front of each file, so playback starts and seeks immediately. It ends with `Done`. Skip this step for MP4 files that already play fine.
-
-### Step 7 — Scan
-1. Open the website and log in.
-2. Go to **Admin → Scan library** and click **Scan now**.
-3. A message appears, like `Added 199 videos and 0 folders`.
-4. Thumbnails appear over the next few minutes (the server makes them one at a time). Refresh to see them.
 
 ---
 
@@ -103,11 +96,11 @@ It converts odd formats (MKV, AVI) to MP4 and moves the index to the front of ea
 
 **Supported files:** `.mp4`, `.m4v`, `.webm`, `.mkv`, `.mov`. MP4 (H.264 + AAC) is the safest for browsers.
 
-**Moving a video to another folder.** Use **Admin → Manage videos → Move to…**. This moves the real file on the server. Don't move files around in WinSCP and then forget to scan.
+**Moving a video to another folder.** Use **Admin → Manage videos → Move to…**. This moves the real file on the server. Its subtitle files move along. If you move files in WinSCP instead, the video counts as a new one and loses its share link.
 
 **Deleting.**
 - In **Admin**, **Delete** removes the video and its file.
-- If you delete files in WinSCP instead, click **Scan now** afterwards and the site removes those entries.
+- If you delete files in WinSCP instead, click **Admin → Scan → Scan now** afterwards and the site removes those entries. If more than half of the library is missing, it asks first.
 
 **Disk space.** Check how much room is left before a big copy:
 ```bash
@@ -123,10 +116,10 @@ Keep 10 GB or more free.
 
 | Problem | Fix |
 |---|---|
-| Videos don't show on the site | Click **Scan now**. Also check that they're inside `/var/media/matinee/...`, not your home folder `/home/prahlad/`. |
+| Videos don't show on the site | Wait a minute, then look at **Admin → Scan**. Also check that they're inside `/var/media/matinee/...`, not your home folder `/home/prahlad/`. |
 | Scan says `Added 0 videos` | The queue is probably not finished, the files are in the wrong folder, or the extension isn't supported. |
-| Video is listed but says "This file won't play in your browser" | Run the optimizer (Step 6) on that folder, then **Scan now**. |
-| Plays but is slow to start or seek | Run the optimizer (Step 6). |
+| Video is listed but says "This file won't play in your browser" | It may still be waiting for conversion: see **Admin → Scan**. For older videos run `deploy/optimize.sh` on the folder. |
+| Plays but is slow to start or seek | Run `deploy/optimize.sh` on the folder. |
 | No thumbnails | Wait a few minutes after the scan. If still missing, run `ffmpeg -version` on the server. Then click **Scan now** again, which retries missing thumbnails. |
 | Wrong folder name on the site | In **Admin → Folders → Rename**. This renames the display name only. |
 | WinSCP says "Permission denied" | You're probably in the wrong server folder. Go to `/var/media/matinee/` and try again. |
@@ -140,4 +133,4 @@ Keep 10 GB or more free.
 2. Left: your videos folder. Right: `/var/media/matinee/<Folder>/`.
 3. Drag the files or folder across, in background mode.
 4. Wait until the queue is empty.
-5. Website → **Admin → Scan library → Scan now**.
+5. Done. The videos appear on the site by themselves.

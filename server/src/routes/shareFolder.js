@@ -94,7 +94,7 @@ r.get('/:token/v/:vid/stream', ah(async (req, res) => {
   await sendVideo(req, res, v);
 }));
 
-r.get('/:token/v/:vid/subs', ah(async (req, res) => {
+r.get(['/:token/v/:vid/subs', '/:token/v/:vid/subs/list'], ah(async (req, res) => {
   const root = await findSharedFolder(req.params.token);
   if (!root) return gone(res);
   const v = await sharedVideo(root, req.params.vid, '');

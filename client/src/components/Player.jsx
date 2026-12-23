@@ -581,7 +581,7 @@ export default function Player({ video, src, onBack, onNext, onPrev, upNext, onP
       {err && (
         <div className="p-err">
           <h3>This file won’t play in your browser</h3>
-          <p>Browsers play MP4 (H.264 video + AAC audio) best. Run <code>deploy/optimize.sh</code> on the folder to convert it, then scan the library from Admin.</p>
+          <p>Browsers play MP4 (H.264 video + AAC audio) best. New files are converted automatically, so it may work later. For older ones, run <code>deploy/optimize.sh</code> on the folder.</p>
           <button className="btn" onClick={() => { setErr(false); setWait(true); vref.current.load(); }}>Try again</button>
         </div>
       )}

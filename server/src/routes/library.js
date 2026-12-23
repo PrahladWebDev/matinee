@@ -27,6 +27,8 @@ const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'bas
 const byTitle = (a, b) => collator.compare(a.title, b.title);
 const isId = (id) => mongoose.isValidObjectId(id);
 const subtree = (folder) => ({ relPath: { $regex: '^' + esc(folder.path) + '/' } });
+// title order with numbers read as numbers, done by MongoDB so that limit() keeps the FIRST ones
+const NATURAL = { locale: 'en', numericOrdering: true, strength: 1 };
 const FIELDS = 'title folder duration hasThumb size createdAt';
 
 async function crumbs(folder) {
@@ -49,12 +51,12 @@ r.get('/home', gate, ah(async (req, res) => {
     const rows = (await Promise.all(roots.map(async (f) => {
       const q = all(subtree(f), vis);
       const [videos, count] = await Promise.all([
-        Video.find(q).limit(50).select(FIELDS).lean(),
+        Video.find(q).collation(NATURAL).sort('title').limit(50).select(FIELDS).lean(),
         Video.countDocuments(q),
       ]);
       return count ? { folder: { _id: f._id, name: f.name }, count, videos: videos.sort(byTitle) } : null;
     }))).filter(Boolean);
-    const loose = (await Video.find({ folder: null }).limit(50).select(FIELDS).lean()).sort(byTitle);
+    const loose = (await Video.find({ folder: null }).collation(NATURAL).sort('title').limit(50).select(FIELDS).lean()).sort(byTitle);
     return { recent, rows, loose, total: await Video.countDocuments(vis) };
   }));
 }));
