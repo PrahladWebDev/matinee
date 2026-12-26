@@ -4,6 +4,7 @@ import { api } from '../api';
 import { useAuth } from '../App';
 import Hero from '../components/Hero';
 import Row from '../components/Row';
+import { Pip } from '../components/Toon';
 import { HeroSkeleton, RowSkeleton } from '../components/Skeleton';
 import { continueList } from '../progress';
 import { useMyList } from '../mylist';
@@ -56,16 +57,17 @@ export default function Home() {
 
   return (
     <div className="home">
-      {data.rows.length > 0 && (
-        <div className="chips">
-          {data.rows.map((r) => <Link key={r.folder._id} to={`/folder/${r.folder._id}`}>{r.folder.name}</Link>)}
-        </div>
-      )}
       {featured.length > 0 ? <Hero items={featured} onRandom={() => surprise()} /> : <div className="home-top" />}
+      {data.rows.length > 0 && (
+        <nav className="chips" aria-label="Folders">
+          {data.rows.map((r) => <Link key={r.folder._id} to={`/folder/${r.folder._id}`}>{r.folder.name}</Link>)}
+        </nav>
+      )}
 
       {!data.total && (
         <div className="empty">
-          <h2>Your screen is empty</h2>
+          <Pip mood="sad" />
+          <h2>Nothing to watch yet</h2>
           <p>{auth.authenticated ? <>Open <Link to="/admin">Admin</Link> to create a folder and add your first video.</> : 'Log in to add videos.'}</p>
         </div>
       )}

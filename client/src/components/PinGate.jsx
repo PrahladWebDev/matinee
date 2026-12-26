@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../api';
-import Icon from './Icon';
+import { Pip } from './Toon';
 
 /** Full-page lock screen for private folders. Nothing from the folder is loaded until the PIN is right. */
 export default function PinGate({ onUnlocked }) {
@@ -25,8 +25,8 @@ export default function PinGate({ onUnlocked }) {
   return (
     <div className="page pin-page">
       <form className="pin-card" onSubmit={submit}>
-        <span className="pin-ico"><Icon name="lock" size={30} /></span>
-        <h1>Private folder</h1>
+        <Pip mood={err ? 'sad' : 'peek'} />
+        <h1>Shh, it’s private!</h1>
         <p className="muted">Enter your PIN to open it. Until then, its videos and pictures stay hidden.</p>
         <input ref={input} className="pin-input" type="password" inputMode="text" autoComplete="off" maxLength={32}
           placeholder="PIN" value={pin} onChange={(e) => setPin(e.target.value)} aria-label="PIN" />

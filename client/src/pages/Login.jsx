@@ -4,7 +4,7 @@ import { api } from '../api';
 import { useAuth } from '../App';
 import ThemeSwitcher from '../components/ThemeSwitcher';
 import Logo from '../components/Logo';
-import '../login-video.css';
+import { Awning, Pip, Snap } from '../components/Toon';
 
 export default function Login() {
   const auth = useAuth();
@@ -13,6 +13,7 @@ export default function Login() {
   const [p, setP] = useState('');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  const [secret, setSecret] = useState(false); // password box in use: Pip covers his eyes
 
   const submit = async (e) => {
     e.preventDefault();
@@ -23,18 +24,29 @@ export default function Login() {
   };
 
   return (
-    <div className="login has-video">
-      <video className="login-video" src="/login-bg.mp4" poster="/login-bg-poster.jpg" autoPlay muted loop playsInline preload="auto" />
-      <div className="login-video-shade" />
+    <div className="login">
+      <div className="stage-rays" />
+      <div className="curtain l" /><div className="curtain r" />
+      <div className="stage-floor" />
       <div className="theme-fab"><ThemeSwitcher /></div>
-      <form onSubmit={submit} className="login-card">
-        <Logo variant="full" />
-        <p className="muted">Your own screening room. Sign in to start watching.</p>
-        <label>Username<input value={u} onChange={(e) => setU(e.target.value)} autoComplete="username" autoFocus /></label>
-        <label>Password<input type="password" value={p} onChange={(e) => setP(e.target.value)} autoComplete="current-password" /></label>
-        {err && <div className="error">{err}</div>}
-        <button className="btn accent wide" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
-      </form>
+
+      <main className="booth-wrap">
+        <Pip mood={secret ? 'peek' : err ? 'sad' : 'happy'} />
+        <div className="booth">
+          <div className="booth-sign"><Logo variant="full" /></div>
+          <Awning id="aw-booth" />
+          <form onSubmit={submit} className="login-card">
+            <h1>Grab a seat!</h1>
+            <p className="muted">Sign in and the show starts.</p>
+            <label>Username<input value={u} onChange={(e) => setU(e.target.value)} autoComplete="username" autoFocus /></label>
+            <label>Password<input type="password" value={p} onChange={(e) => setP(e.target.value)} autoComplete="current-password"
+              onFocus={() => setSecret(true)} onBlur={() => setSecret(false)} /></label>
+            {err && <div className="error" role="alert">{err}</div>}
+            <button className="btn accent big wide" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
+          </form>
+        </div>
+        <Snap />
+      </main>
     </div>
   );
 }

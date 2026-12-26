@@ -4,6 +4,7 @@ import { api } from '../api';
 import Icon from '../components/Icon';
 import ThemeSwitcher from '../components/ThemeSwitcher';
 import Logo from '../components/Logo';
+import { Awning, Pip } from '../components/Toon';
 import Player from '../components/Player';
 import { fmt } from '../progress';
 
@@ -25,16 +26,18 @@ export default function Share() {
         <span className="logo"><Logo /></span>
         <ThemeSwitcher />
         <span className="share-tag"><Icon name="link" size={15} /> Shared with you</span>
+        <Awning id="aw-share" />
       </header>
 
       {gone && (
         <div className="share-gone">
+          <Pip mood="sad" />
           <h1>This link isn’t available</h1>
           <p className="muted">It may have expired, or the person who shared it turned it off. Ask them to send you a new one.</p>
         </div>
       )}
 
-      {!gone && !d && <div className="share-main"><div className="sk" style={{ aspectRatio: '16/9', borderRadius: 16 }} /></div>}
+      {!gone && !d && <div className="share-main"><div className="sk" style={{ aspectRatio: '16/9' }} /></div>}
 
       {d && (
         <main className="share-main">

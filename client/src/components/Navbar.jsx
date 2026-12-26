@@ -5,6 +5,7 @@ import { useAuth } from '../App';
 import Icon from './Icon';
 import ThemeSwitcher from './ThemeSwitcher';
 import Logo from './Logo';
+import { Awning } from './Toon';
 import { cleanTitle } from '../format';
 
 export default function Navbar() {
@@ -15,16 +16,8 @@ export default function Navbar() {
   const [res, setRes] = useState([]);
   const [open, setOpen] = useState(false);
   const [focus, setFocus] = useState(false);
-  const [scrolled, setScrolled] = useState(false);
   const input = useRef(null);
   const timer = useRef();
-
-  useEffect(() => {
-    const on = () => setScrolled(window.scrollY > 30);
-    on();
-    window.addEventListener('scroll', on, { passive: true });
-    return () => window.removeEventListener('scroll', on);
-  }, []);
 
   useEffect(() => {
     clearTimeout(timer.current);
@@ -40,7 +33,6 @@ export default function Navbar() {
   };
   const logout = async () => { await api.logout(); await auth.refresh(); nav('/login'); };
 
-  const solid = scrolled || pathname !== '/';
   const expanded = focus || q;
   const hideTabs = pathname.startsWith('/watch');
 
@@ -65,7 +57,7 @@ export default function Navbar() {
 
   return (
     <>
-      <header className={`nav${solid ? ' solid' : ''}`}>
+      <header className="nav">
         <Link to="/" className="logo" aria-label="Matinee"><Logo /></Link>
         <span className="grow" />
 
@@ -85,6 +77,7 @@ export default function Navbar() {
         </div>
 
         <div className="nav-icons">{icons}</div>
+        <Awning id="aw-nav" />
       </header>
 
       {!hideTabs && <nav className="tabbar" aria-label="Main">{icons}</nav>}

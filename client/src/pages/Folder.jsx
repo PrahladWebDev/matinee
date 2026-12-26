@@ -6,6 +6,7 @@ import FolderCard from '../components/FolderCard';
 import VideoCard from '../components/VideoCard';
 import PinGate from '../components/PinGate';
 import ShareDialog from '../components/ShareDialog';
+import { Hills, Pip } from '../components/Toon';
 import { useAuth } from '../App';
 
 export default function Folder() {
@@ -42,8 +43,6 @@ export default function Folder() {
   return (
     <div className="folder-page">
       <header className="fhero">
-        {cover && <img className="fhero-bg" src={`/api/poster/${cover}`} alt="" onError={(e) => { e.currentTarget.style.display = 'none'; }} />}
-        <div className="fhero-shade" />
         <div className="fhero-copy">
           <nav className="crumbs">
             <Link to="/">Library</Link>
@@ -64,6 +63,8 @@ export default function Folder() {
             {auth.authenticated && <button className="btn glass big" onClick={() => setSharing(true)}><Icon name="share" size={20} /> Share folder</button>}
           </div>
         </div>
+        {cover && <div className="polaroid"><img src={`/api/poster/${cover}`} alt="" onError={(e) => { e.currentTarget.parentElement.style.display = 'none'; }} /></div>}
+        <Hills />
       </header>
 
       <div className="page inner">
@@ -79,7 +80,7 @@ export default function Folder() {
             <div className="grid">{data.videos.map((v, i) => <VideoCard key={v._id} v={v} i={i} />)}</div>
           </>
         )}
-        {!data.folders.length && !data.videos.length && <div className="empty"><p>This folder is empty.</p></div>}
+        {!data.folders.length && !data.videos.length && <div className="empty"><Pip mood="sad" /><h2>This folder is empty</h2></div>}
       </div>
       {sharing && <ShareDialog folder={data.folder} onClose={() => setSharing(false)} />}
     </div>
