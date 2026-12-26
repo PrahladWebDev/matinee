@@ -11,7 +11,7 @@ const canPreview = () =>
   !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches &&
   !navigator.connection?.saveData;
 
-/** Featured banner: a cartoon TV set showing crossfading posters and a muted preview. The channel buttons switch videos. */
+/** Featured banner: a cartoon TV set showing crossfading posters and a muted preview. The arrow buttons switch videos. */
 export default function Hero({ items, onRandom }) {
   const [i, setI] = useState(0);
   const [paused, setPaused] = useState(false);
@@ -39,12 +39,14 @@ export default function Hero({ items, onRandom }) {
 
   useEffect(() => { if (vref.current) vref.current.muted = muted; }, [muted, showVid]);
 
+  const at = (d) => (i + d + items.length) % items.length;
+  const step = (d) => setI(at(d));
   const saved = list.some((x) => x._id === cur._id);
 
   return (
     <section className={`hero2${paused ? ' paused' : ''}`} onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)}>
       <div className="hero2-copy" key={cur._id}>
-        <h1>{cleanTitle(cur.title)}</h1>
+        <h1 className={/[\u0900-\u097F]/.test(cur.title) ? 'hi' : undefined}>{cleanTitle(cur.title)}</h1>
         {(cur.duration > 0 || cur.folderName) && (
           <p className="hero2-meta">
             {cur.duration > 0 && <span className="ticket">{fmt(cur.duration)}</span>}
@@ -82,12 +84,14 @@ export default function Hero({ items, onRandom }) {
           </Link>
           <div className="tv-panel">
             {items.length > 1 && (
-              <div className="dots">
-                {items.map((it, k) => <button key={it._id} className={k === i ? 'on' : ''} onClick={() => setI(k)} aria-label={`Show featured ${k + 1}`} />)}
+              <div className="tv-ch" role="group" aria-label="Change featured video">
+                <button className="tv-knob" onClick={() => step(-1)} aria-label="Previous video" title={`Previous: ${cleanTitle(items[at(-1)].title)}`}><Icon name="chevL" size={26} /></button>
+                <span>Video {i + 1} of {items.length}</span>
+                <button className="tv-knob" onClick={() => step(1)} aria-label="Next video" title={`Next: ${cleanTitle(items[at(1)].title)}`}><Icon name="chevR" size={26} /></button>
               </div>
             )}
             <span className="tv-grille" />
-            <button className="tv-knob" disabled={!(showVid && vidOn)} onClick={() => setMuted((m) => !m)} aria-label={muted ? 'Unmute' : 'Mute'}>
+            <button className="tv-knob" disabled={!(showVid && vidOn)} onClick={() => setMuted((m) => !m)} aria-label={muted ? 'Unmute' : 'Mute'} title={muted ? 'Sound on' : 'Sound off'}>
               <Icon name={muted ? 'mute' : 'volume'} size={20} />
             </button>
           </div>
