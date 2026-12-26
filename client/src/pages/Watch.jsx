@@ -122,7 +122,15 @@ export default function Watch() {
               </select>
             </label>
           </div>
-          <p className="muted keys">Keys: Space/K play · J/L ±10s · ←/→ ±5s · ↑/↓ volume · M mute · F fullscreen · I mini-player · N/P next/previous · 0–9 jump · &lt; &gt; speed</p>
+          <ul className="touch-tips" aria-label="Touch controls">
+            <li><b>Double-tap a side</b> skip 10s, keep tapping for more</li>
+            <li><b>Hold</b> 2× speed</li>
+            <li><b>Slide sideways</b> seek</li>
+            <li><b>Swipe up</b> fullscreen</li>
+            <li><b>Swipe down</b> mini-player</li>
+            <li><b>Pinch</b> fill the screen</li>
+          </ul>
+          <p className="muted keys">Keys: Space/K play · J/L ±10s · ←/→ ±5s · ↑/↓ volume · M mute · F fullscreen · I mini-player · N/P next/previous · 0–9 jump · &lt; &gt; speed · Hold the mouse for 2×</p>
         </div>
       </div>
 

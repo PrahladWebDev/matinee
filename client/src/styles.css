@@ -312,7 +312,8 @@ a.ticket:hover{text-decoration:underline;text-underline-offset:3px}
 .player.fit-fill video{object-fit:cover}
 .player.fit-stretch video{object-fit:fill}
 .fit-badge{position:absolute;top:-2px;right:-4px;background:var(--accent);color:var(--accent-ink);font:700 9px var(--sans);padding:0 4px;border-radius:6px;font-style:normal;letter-spacing:.04em}
-.p-surface{position:absolute;inset:0;z-index:1}
+.player{touch-action:none} .p-menu,.p-end{touch-action:pan-y}
+.p-surface{position:absolute;inset:0;z-index:1;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
 .p-top,.p-bottom{position:absolute;left:0;right:0;z-index:4;opacity:0;pointer-events:none;transition:opacity .3s}
 .player.ui .p-top,.player.ui .p-bottom{opacity:1;pointer-events:auto}
 .p-top{top:0;display:flex;align-items:center;gap:10px;padding:14px 16px 46px;background:linear-gradient(#150b2be6,transparent)}
@@ -366,14 +367,44 @@ a.ticket:hover{text-decoration:underline;text-underline-offset:3px}
   .p-end-btns .btn{width:auto!important;padding:8px 12px;font-size:13px}
 }
 
+/* ---- touch gestures ---- */
+.player.ui .p-top{pointer-events:none} .player.ui .p-top .p-btn{pointer-events:auto}
+.p-fast,.p-slide{position:absolute;z-index:4;top:14px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:2px;background:#ffd23f;color:#231942;border:3px solid #150b2b;border-radius:99px;padding:3px 16px;font:800 16px/1.5 var(--toon);white-space:nowrap;pointer-events:none}
+.p-fast svg{margin-right:-9px;animation:skipAr .9s linear infinite} .p-fast svg:first-of-type{margin-left:4px} .p-fast svg:last-child{margin-right:0;animation-delay:.2s}
+.p-slide{top:50%;margin-top:-30px;gap:10px;background:#fff;padding:7px 20px} .p-slide b{font-size:22px;font-weight:800}
+.p-skip{position:absolute;z-index:3;top:0;bottom:0;width:42%;display:grid;place-content:center;justify-items:center;gap:4px;overflow:hidden;color:#fff;pointer-events:none;background:#150b2b8c}
+.p-skip.back{left:0;border-radius:0 50% 50% 0/0 60% 60% 0} .p-skip.fwd{right:0;border-radius:50% 0 0 50%/60% 0 0 60%}
+.p-skip i{position:absolute;inset:0;background:#ffffff40;animation:skipHit .4s ease-out both}
+.p-skip b{position:relative;font:800 17px var(--toon)}
+.p-skip-ar{position:relative;display:flex;color:#ffd23f} .p-skip.back .p-skip-ar{transform:scaleX(-1)}
+.p-skip-ar svg{margin:0 -5px;animation:skipAr .75s linear infinite} .p-skip-ar svg:nth-child(2){animation-delay:.15s} .p-skip-ar svg:nth-child(3){animation-delay:.3s}
+@keyframes skipAr{0%,100%{opacity:.3}40%{opacity:1}}
+@keyframes skipHit{from{opacity:1}to{opacity:0}}
+.p-center{display:none}
+@media (hover:none){
+  .p-big,.p-flash.play,.p-flash.pause{display:none}
+  .p-center{position:absolute;z-index:3;top:50%;left:50%;transform:translate(-50%,-50%);display:flex;align-items:center;gap:clamp(16px,5cqw,56px);opacity:0;pointer-events:none;transition:opacity .2s}
+  .player.ui .p-center{opacity:1} .player.ui .p-center button:not(:disabled){pointer-events:auto}
+  .p-center button{display:grid;place-items:center;width:46px;height:46px;padding:0;border-radius:50%;border:3px solid #150b2b;background:#fff;color:#231942}
+  .p-center button.main{width:66px;height:66px;background:#ffd23f}
+  .p-center button:disabled{visibility:hidden}
+  /* only the buttons catch fingers; the empty parts of both bars belong to the gestures */
+  .player.ui .p-top,.player.ui .p-bottom{pointer-events:none}
+  .player.ui .p-top .p-btn,.player.ui .p-bottom .seek,.player.ui .p-bottom .p-btn,.player.ui .p-menu{pointer-events:auto}
+  .player:has(.p-slide) .p-center,.player:has(.p-menu) .p-center,.player:has(.p-flash) .p-center{opacity:0}
+}
+.touch-tips{display:none;flex-wrap:wrap;gap:6px 16px;margin:8px 0 0;padding:0;list-style:none;font-size:14.5px;color:var(--muted)}
+.touch-tips b{color:var(--text)}
+@media (hover:none){.touch-tips{display:flex} .keys{display:none}}
+
 .p-fit{display:none}
 .player.full .p-fit{display:grid}
 .player.full:not(.pseudo){height:100%!important;width:100%!important}
 /* iPhone fullscreen fallback: fixed overlay, rotated to landscape when the phone is upright */
 html.no-scroll,html.no-scroll body{overflow:hidden;overscroll-behavior:none}
-.player.pseudo{position:fixed;inset:0;z-index:300;width:100vw;height:100vh;height:100dvh;max-height:none;aspect-ratio:auto;border:0;border-radius:0;box-shadow:none;margin:0}
+.player.pseudo.full{position:fixed;inset:0;z-index:300;width:100vw;height:100vh;height:100dvh;max-height:none;aspect-ratio:auto;border:0;border-radius:0;box-shadow:none;margin:0}
 @media (orientation:portrait){
-  .player.pseudo{inset:auto;top:0;left:100vw;width:100vh;width:100dvh;height:100vw;transform-origin:top left;transform:rotate(90deg)}
+  .player.pseudo.full{inset:auto;top:0;left:100vw;width:100vh;width:100dvh;height:100vw;transform-origin:top left;transform:rotate(90deg)}
 }
 .player.full.fit-fill video{object-fit:cover}
 .player.full.fit-stretch video{object-fit:fill}

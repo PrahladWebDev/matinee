@@ -93,7 +93,12 @@ export default function Player({ video, src, onBack, onNext, onPrev, upNext, onP
   const hideTimer = useRef();
   const lastSave = useRef(0);
   const prefetched = useRef(false);
-  const tap = useRef({ t: 0, timer: null, type: 'mouse' });
+  const tap = useRef({ t: 0, timer: null, type: 'mouse', zone: '', chain: 0, total: 0 });
+  const gest = useRef({ pts: new Map(), mode: null, hold: null, skip: false });   // finger(s) on the picture right now
+  const holding = useRef(null);                  // speed to go back to while "hold for 2×" is active
+  const [fast, setFast] = useState(false);
+  const [skip, setSkip] = useState(null);        // double-tap skip: { side, total, k }
+  const [slide, setSlide] = useState(null);      // sideways drag: seconds moved so far
 
   const flashIt = (type, label) => setFlash({ type, label, k: Date.now() });
   useEffect(() => {
@@ -101,6 +106,13 @@ export default function Player({ video, src, onBack, onNext, onPrev, upNext, onP
     const t = setTimeout(() => setFlash(null), 750);
     return () => clearTimeout(t);
   }, [flash]);
+
+  useEffect(() => {
+    if (!skip) return;
+    const t = setTimeout(() => setSkip(null), 750);
+    return () => clearTimeout(t);
+  }, [skip]);
+  useEffect(() => () => { clearTimeout(gest.current.hold); clearTimeout(tap.current.timer); }, []);
 
   // ---- reset when a different video is loaded into the same player ----
   useEffect(() => {
@@ -493,12 +505,18 @@ export default function Player({ video, src, onBack, onNext, onPrev, upNext, onP
     if (upNext && !mini) setCount(5);
   };
 
+  // iPhone fullscreen turns the player 90° with CSS, so finger positions have to be turned too
+  const turned = () => pseudo && window.innerHeight > window.innerWidth;
+
   // ---- seek bar ----
-  const pctAt = (x) => { const r = bar.current.getBoundingClientRect(); return clamp((x - r.left) / r.width, 0, 1); };
-  const onBarDown = (e) => { if (!dur) return; e.currentTarget.setPointerCapture(e.pointerId); setScrub(pctAt(e.clientX) * dur); };
+  const pctAt = (e) => {
+    const r = bar.current.getBoundingClientRect();
+    return clamp(turned() ? (e.clientY - r.top) / r.height : (e.clientX - r.left) / r.width, 0, 1);
+  };
+  const onBarDown = (e) => { if (!dur) return; e.currentTarget.setPointerCapture(e.pointerId); setScrub(pctAt(e) * dur); };
   const onBarMove = (e) => {
     if (!dur) return;
-    const p = pctAt(e.clientX);
+    const p = pctAt(e);
     setHover({ x: p, t: p * dur });
     if (e.currentTarget.hasPointerCapture?.(e.pointerId)) setScrub(p * dur);
   };
@@ -508,35 +526,170 @@ export default function Player({ video, src, onBack, onNext, onPrev, upNext, onP
     setCur(scrub); setScrub(null); setEnded(false); setCount(null);
   };
 
-  // ---- click / double-click / double-tap on the picture ----
-  const onSurfaceClick = (e) => {
+  const isFull = full || pseudo;
+
+  // ---- mouse: click = play/pause, double-click = fullscreen ----
+  const onSurfaceClick = () => {
+    if (gest.current.skip || tap.current.type !== 'mouse') return;   // fingers are handled below
     if (mini) { onExpand?.(); return; }
     if (menu) { setMenu(false); return; }
-    const now = Date.now();
-    const r = box.current.getBoundingClientRect();
-    const x = (e.clientX - r.left) / r.width;
-    const t = tap.current;
-    if (now - t.t < 300) {
-      clearTimeout(t.timer); t.t = 0;
-      if (t.type !== 'mouse') { if (x < 0.35) seekBy(-10); else if (x > 0.65) seekBy(10); else toggleFull(); }
-      else toggleFull();
-      return;
-    }
+    const t = tap.current, now = Date.now();
+    if (now - t.t < 300) { clearTimeout(t.timer); t.t = 0; toggleFull(); return; }
     t.t = now;
-    t.timer = setTimeout(() => {
-      if (t.type !== 'mouse' && !showRef.current) poke();
-      else toggle();
-    }, 270);
+    t.timer = setTimeout(toggle, 270);
   };
 
-  const isFull = full || pseudo;
+  // ---- fingers, like the YouTube app ----
+  //   tap                    show / hide the controls
+  //   double-tap a side      skip 10 s; every extra tap adds 10 more
+  //   double-tap the middle  fullscreen
+  //   hold                   2× speed until released (mouse too)
+  //   slide sideways         seek
+  //   swipe up / down        enter / leave fullscreen; down on the page = mini-player
+  //   pinch                  fill the screen / back to normal
+  //   mini-player            swipe sideways = close, swipe up or tap = open
+  const at = (e) => (turned() ? { x: e.clientY, y: window.innerWidth - e.clientX } : { x: e.clientX, y: e.clientY });
+  const spread = (pts) => { const [a, b] = [...pts.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+
+  const endHold = () => {
+    if (holding.current === null) return;
+    const back = holding.current;
+    holding.current = null;
+    if (vref.current) vref.current.playbackRate = back;
+    setFast(false);
+  };
+  const letGo = () => {   // undo the "follows your finger" movement
+    if (box.current) { box.current.style.transform = ''; box.current.style.opacity = ''; }
+    if (vref.current) vref.current.style.transform = '';
+  };
+
+  const onTap = (e) => {
+    if (mini) { onExpand?.(); return; }
+    if (menu) { setMenu(false); return; }
+    const t = tap.current, now = Date.now();
+    const left = turned() ? 0 : box.current.getBoundingClientRect().left;
+    const x = (at(e).x - left) / box.current.offsetWidth;
+    const zone = x < 0.35 ? 'back' : x > 0.65 ? 'fwd' : 'mid';
+    const again = zone === t.zone;
+    const step = (total) => {
+      const v = vref.current;
+      if (!v?.duration) return;
+      t.total = total; t.chain = now;
+      v.currentTime = clamp(v.currentTime + (zone === 'fwd' ? 10 : -10), 0, v.duration);
+      setSkip({ side: zone, total, k: now });
+      setShow(false);
+    };
+    if (again && zone !== 'mid' && now - t.chain < 700) { step(t.total + 10); return; }
+    if (again && now - t.t < 300) {
+      clearTimeout(t.timer); t.t = 0;
+      if (zone === 'mid') toggleFull(); else step(10);
+      return;
+    }
+    clearTimeout(t.timer);
+    t.t = now; t.zone = zone; t.chain = 0;
+    t.timer = setTimeout(() => {
+      if (showRef.current) { clearTimeout(hideTimer.current); setShow(false); } else poke();
+    }, 260);
+  };
+
+  const onDown = (e) => {
+    const g = gest.current;
+    tap.current.type = e.pointerType;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (e.isPrimary) { g.pts.clear(); g.mode = null; }
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    g.pts.set(e.pointerId, at(e));
+    clearTimeout(g.hold);
+    if (g.pts.size === 2) {
+      endHold(); letGo(); setScrub(null); setSlide(null);
+      g.mode = mini ? 'done' : 'pinch'; g.d0 = spread(g.pts); g.ratio = 1;
+      return;
+    }
+    if (g.pts.size > 2) return;
+    g.start = at(e); g.skip = false;
+    if (!e.isPrimary) { g.mode = 'done'; return; }   // first finger is on a button
+    if (mini) return;
+    g.hold = setTimeout(() => {
+      const v = vref.current;
+      if (g.mode || !v || v.paused) return;
+      g.mode = 'hold'; g.skip = true;
+      holding.current = v.playbackRate;
+      v.playbackRate = 2;
+      setFast(true); setShow(false); setMenu(false);
+    }, 480);
+  };
+
+  const onMove = (e) => {
+    const g = gest.current;
+    if (!g.pts.has(e.pointerId)) return;
+    g.pts.set(e.pointerId, at(e));
+    if (g.mode === 'pinch') { if (g.pts.size === 2) g.ratio = spread(g.pts) / (g.d0 || 1); return; }
+    if (g.mode === 'hold' || g.mode === 'done') return;
+    const p = at(e), dx = p.x - g.start.x, dy = p.y - g.start.y;
+    if (!g.mode) {
+      if (Math.hypot(dx, dy) < 14) return;
+      clearTimeout(g.hold);
+      if (e.pointerType === 'mouse') return;
+      if (mini) g.mode = 'mini';
+      else if (Math.abs(dx) > Math.abs(dy)) {
+        g.mode = dur ? 'slide' : 'done';
+        g.from = vref.current.currentTime;
+      } else g.mode = 'swipe';
+    }
+    if (g.mode === 'slide') {
+      // one full width = a quarter of the video, but at least 1 and at most 10 minutes
+      const to = clamp(g.from + (dx / box.current.offsetWidth) * Math.min(dur, clamp(dur / 4, 60, 600)), 0, dur);
+      g.to = to;
+      setScrub(to); setSlide(to - g.from);
+    } else if (g.mode === 'swipe') {
+      vref.current.style.transform = `translateY(${clamp(dy * 0.25, -34, 34)}px)`;
+    } else if (g.mode === 'mini') {
+      const side = Math.abs(dx) > Math.abs(dy);
+      box.current.style.transform = side ? `translateX(${dx}px)` : `translateY(${clamp(dy, -60, 12)}px)`;
+      box.current.style.opacity = side ? String(clamp(1 - Math.abs(dx) / 260, 0.25, 1)) : '';
+    }
+  };
+
+  const onUp = (e) => {
+    const g = gest.current;
+    if (!g.pts.has(e.pointerId)) return;
+    const p = at(e), mode = g.mode;
+    const dx = p.x - g.start.x, dy = p.y - g.start.y;
+    clearTimeout(g.hold);
+    g.pts.delete(e.pointerId);
+    g.mode = g.pts.size ? 'done' : null;
+    endHold(); letGo();
+    if (mode === 'pinch') {
+      const want = g.ratio > 1.15 ? 'fill' : g.ratio < 0.87 ? 'fit' : null;
+      if (want) { setFit(want); setPrefs({ fit: want }); flashIt('vol', want === 'fill' ? 'Zoomed to fill' : 'Original size'); }
+    } else if (mode === 'slide') {
+      vref.current.currentTime = g.to ?? g.from;
+      setCur(g.to ?? g.from); setScrub(null); setSlide(null); setEnded(false); setCount(null); poke();
+    } else if (mode === 'swipe') {
+      if (dy < -45 && !isFull) toggleFull();
+      else if (dy > 45) { if (isFull) toggleFull(); else onBack?.(); }
+    } else if (mode === 'mini') {
+      if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy)) onClose?.();
+      else if (dy < -35) onExpand?.();
+    } else if (!mode && e.pointerType !== 'mouse') onTap(e);
+  };
+
+  const onCancel = () => {
+    const g = gest.current;
+    clearTimeout(g.hold); g.pts.clear(); g.mode = null;
+    endHold(); letGo(); setScrub(null); setSlide(null);
+  };
+
   const shown = scrub ?? cur;
   const pct = dur ? (shown / dur) * 100 : 0;
   const ui = show || !playing || menu || scrub !== null;
   const volIcon = muted || vol === 0 ? 'mute' : vol < 0.5 ? 'volumeLow' : 'volume';
 
   return (
-    <div ref={box} className={`player${ui ? ' ui' : ''}${isFull ? ' full' : ''}${pseudo ? ' pseudo' : ''}${mini ? ' mini' : ''}${fit !== 'fit' ? ' fit-' + fit : ''}`} onMouseMove={poke} onMouseLeave={() => playing && setShow(false)}>
+    <div ref={box} className={`player${ui ? ' ui' : ''}${isFull ? ' full' : ''}${pseudo ? ' pseudo' : ''}${mini ? ' mini' : ''}${fit !== 'fit' ? ' fit-' + fit : ''}`} 
+      onPointerMove={(e) => { if (e.pointerType === 'mouse' && holding.current === null) poke(); }}
+      onPointerLeave={(e) => { if (e.pointerType === 'mouse' && playing) setShow(false); }}
+      onPointerDown={(e) => { if (e.pointerType !== 'mouse' && !e.target.classList.contains('p-surface')) poke(); }}>
       <video
         ref={vref}
         src={src}
@@ -555,12 +708,23 @@ export default function Player({ video, src, onBack, onNext, onPrev, upNext, onP
         onError={() => { setErr(true); setWait(false); }}
         onEnded={onEnd}
         onVolumeChange={() => { if (audOn.current) return; const v = vref.current; setVol(v.volume); setMuted(v.muted); setPrefs({ volume: v.volume, muted: v.muted }); }}
-        onRateChange={() => { const r = vref.current.playbackRate; setRate(r); setPrefs({ rate: r }); }}
+        onRateChange={() => { if (holding.current !== null) return; const r = vref.current.playbackRate; setRate(r); setPrefs({ rate: r }); }}
       />
       {subText && <div className="p-subs" style={{ '--sub-scale': subSize }}><span>{subText}</span></div>}
       {aud !== null && <audio ref={aref} src={`/api/audio/${video._id}/${aud}/file`} preload="auto" />}
       <input ref={fileIn} type="file" accept=".srt,.vtt,.ass,.ssa,text/vtt,application/x-subrip" hidden onChange={onLocalFile} />
-      <div className="p-surface" onPointerDown={(e) => { tap.current.type = e.pointerType; }} onClick={onSurfaceClick} />
+      <div className="p-surface" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onCancel}
+        onContextMenu={(e) => { if (tap.current.type !== 'mouse') e.preventDefault(); }} onClick={onSurfaceClick} />
+
+      {fast && <div className="p-fast" role="status">2× speed <Icon name="play" size={18} /><Icon name="play" size={18} /></div>}
+      {slide !== null && scrub !== null && <div className="p-slide"><b>{fmt(scrub)}</b> {slide < 0 ? '−' : '+'}{fmt(Math.abs(slide))}</div>}
+      {skip && (
+        <div className={`p-skip ${skip.side}`}>
+          <i key={skip.k} />
+          <span className="p-skip-ar"><Icon name="play" size={24} /><Icon name="play" size={24} /><Icon name="play" size={24} /></span>
+          <b>{skip.total} seconds</b>
+        </div>
+      )}
 
       {wait && !err && <div className="p-spinner" aria-label="Loading" />}
 
@@ -576,6 +740,15 @@ export default function Player({ video, src, onBack, onNext, onPrev, upNext, onP
 
       {!playing && !wait && !ended && !err && (
         <button className="p-big" onClick={toggle} aria-label="Play"><Icon name="play" size={56} /></button>
+      )}
+
+      {/* touch screens: big buttons in the middle, shown together with the other controls */}
+      {!err && !ended && !mini && (
+        <div className="p-center">
+          <button onClick={onPrev} disabled={!onPrev} aria-label="Previous video"><Icon name="prev" size={28} /></button>
+          <button className="main" onClick={toggle} aria-label={playing ? 'Pause' : 'Play'} style={{ visibility: wait && playing ? 'hidden' : undefined }}><Icon name={playing ? 'pause' : 'play'} size={42} /></button>
+          <button onClick={onNext} disabled={!onNext} aria-label="Next video"><Icon name="next" size={28} /></button>
+        </div>
       )}
 
       {err && (
